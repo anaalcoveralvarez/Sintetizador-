@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>AETHERIA // Kinematic Synth</title>
+  <style>
+    :root {
+      --bg: #070811;
+      --panel: rgba(14, 17, 32, 0.72);
+      --border: rgba(255, 255, 255, 0.14);
+      --text: #eef2ff;
+      --muted: rgba(238, 242, 255, 0.62);
+      --accent: #7cf5ff;
+      --accent-2: #ff6bd6;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      touch-action: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+
+    .hud {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: max(12px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom));
+    }
+
+    .top-bar, .bottom-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .pill {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 13px;
+      border-radius: 999px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      color: var(--text);
+      font-size: 12px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.2s ease, background 0.2s ease;
+    }
+
+    .pill:active { transform: scale(0.96); }
+    .pill[aria-pressed="true"] {
+      border-color: var(--accent);
+      background: rgba(124, 245, 255, 0.16);
+      box-shadow: 0 0 18px rgba(124, 245, 255, 0.22);
+    }
+
+    .drawer {
+      pointer-events: auto;
+      position: fixed;
+      left: 14px;
+      right: 14px;
+      bottom: calc(max(14px, env(safe-area-inset-bottom)) + 54px);
+      padding: 14px;
+      border-radius: 20px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+      max-width: 520px;
+      margin: 0 auto;
+    }
+
+    .drawer.open { display: flex; }
+
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .label {
+      font-size: 11px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    select, input[type="range"] {
+      accent-color: var(--accent);
+    }
+
+    select {
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 6px 10px;
+      font-size: 12px;
+    }
+
+    input[type="range"] {
+      flex: 1;
+      min-width: 120px;
+    }
+
+    .swatches {
+      display: flex;
+      gap: 8px;
+    }
+
+    .swatch {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: 2px solid rgba(255,255,255,0.35);
+      cursor: pointer;
+    }
+
+    .swatch.active {
+      border-color: #fff;
+      transform: scale(1.12);
+    }
+
+    .toast {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      padding: 12px 18px;
+      border-radius: 16px;
+      background: rgba(10, 12, 24, 0.82);
+      border: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--text);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.28s ease;
+      text-align: center;
+    }
+
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <div class="hud">
+    <div class="top-bar">
+      <button class="pill" id="audioBtn" aria-pressed="false">Audio: Off</button>
+      <div style="display:flex;gap:8px;">
+        <button class="pill" id="pulseBtn">Pulse</button>
+        <button class="pill" id="snapBtn">PNG</button>
+      </div>
+    </div>
+
+    <div class="bottom-bar">
+      <button class="pill" id="modeBtn" aria-pressed="false">Campo: Atraer</button>
+      <button class="pill" id="drawerBtn" aria-pressed="false">Ajustes</button>
+    </div>
+  </div>
+
+  <div class="drawer" id="drawer">
+    <div class="row">
+      <span class="label">Escala</span>
+      <select id="scaleSelect">
+        <option value="lydian">Lidia (Etérea)</option>
+        <option value="pentatonic">Pentatónica (Fluida)</option>
+        <option value="hirajoshi">Hirajoshi (Cristal)</option>
+        <option value="dorian">Dórica (Profunda)</option>
+      </select>
+      <span class="label">Paleta</span>
+      <div class="swatches" id="swatches"></div>
+    </div>
+
+    <div class="row">
+      <span class="label">Gravedad</span>
+      <input type="range" id="gravRange" min="0.2" max="2.4" step="0.05" value="1.15" />
+    </div>
+
+    <div class="row">
+      <span class="label">Estela</span>
+      <input type="range" id="trailRange" min="0.02" max="0.22" step="0.01" value="0.075" />
+    </div>
+
+    <div class="row">
+      <button class="pill" id="clearBtn">Limpiar</button>
+      <button class="pill" id="seedBtn">Semilla Orbital</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast">Toca para esculpir · 2 dedos para repeler</div>
+
+  <script>
+    const canvas = document.getElementById('scene');
+    const ctx = canvas.getContext('2d', { alpha: false });
+
+    const PALETTES = [
+      { name: 'Cyber Lagoon', c1: '#7cf5ff', c2: '#ff6bd6', c3: '#7b61ff' },
+      { name: 'Solar Amber',  c1: '#ffd166', c2: '#ff595e', c3: '#f4a261' },
+      { name: 'Bio Mint',     c1: '#64dfdf', c2: '#80ffdb', c3: '#48bfe3' },
+      { name: 'Velvet Rose',  c1: '#ff9ebb', c2: '#c77dff', c3: '#ffccd5' }
+    ];
+
+    const SCALES = {
+      lydian:     [0, 2, 4, 6, 7, 9, 11],
+      pentatonic: [0, 2, 4, 7, 9],
+      hirajoshi:  [0, 2, 3, 7, 8],
+      dorian:     [0, 2, 3, 5, 7, 9, 10]
+    };
+
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let width = 0, height = 0;
+    let paletteIndex = 0;
+    let gravityStrength = 1.15;
+    let trailFade = 0.075;
+    let repelMode = false;
+    let hitstop = 0;
+    let lastNoteTime = 0;
+
+    const pointers = new Map();
+    const pulses = [];
+    const particles = [];
+    const PARTICLE_COUNT = 340;
+
+    // --- Web Audio API: Synth generativo con delay ---
+    let audioCtx = null, masterGain = null, filterNode = null, delayNode = null, delayFeedback = null;
+    let audioOn = false;
+
+    function initAudio() {
+      if (audioCtx) return;
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new AudioContext();
+
+      masterGain = audioCtx.createGain();
+      masterGain.gain.value = 0.001;
+
+      filterNode = audioCtx.createBiquadFilter();
+      filterNode.type = 'lowpass';
+      filterNode.frequency.value = 1800;
+      filterNode.Q.value = 1.8;
+
+      delayNode = audioCtx.createDelay(1.0);
+      delayNode.delayTime.value = 0.28;
+
+      delayFeedback = audioCtx.createGain();
+      delayFeedback.gain.value = 0.36;
+
+      const delayWet = audioCtx.createGain();
+      delayWet.gain.value = 0.32;
+
+      filterNode.connect(masterGain);
+      filterNode.connect(delayNode);
+      delayNode.connect(delayFeedback);
+      delayFeedback.connect(delayNode);
+      delayNode.connect(delayWet);
+      delayWet.connect(masterGain);
+      masterGain.connect(audioCtx.destination);
+    }
+
+    function toggleAudio() {
+      initAudio();
+      audioOn = !audioOn;
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const now = audioCtx.currentTime;
+      masterGain.gain.cancelScheduledValues(now);
+      masterGain.gain.setTargetAtTime(audioOn ? 0.22 : 0.0001, now, 0.06);
+      const btn = document.getElementById('audioBtn');
+      btn.textContent = audioOn ? 'Audio: On' : 'Audio: Off';
+      btn.setAttribute('aria-pressed', String(audioOn));
+    }
+
+    function triggerNote(normX, normY, energy = 0.5) {
+      if (!audioOn || !audioCtx) return;
+      const now = audioCtx.currentTime;
+      if (now - lastNoteTime < 0.065) return;
+      lastNoteTime = now;
+
+      const scaleName = document.getElementById('scaleSelect').value;
+      const scale = SCALES[scaleName];
+      const octave = 3 + Math.floor((1 - normY) * 3);
+      const degree = scale[Math.floor(normX * scale.length) % scale.length];
+      const midi = 12 * octave + degree;
+      const freq = 440 * Math.pow(2, (midi - 69) / 12);
+
+      const osc = audioCtx.createOscillator();
+      const env = audioCtx.createGain();
+      osc.type = energy > 0.72 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, now);
+
+      const peak = Math.min(0.18, 0.04 + energy * 0.14);
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(peak, now + 0.015);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
+
+      filterNode.frequency.setTargetAtTime(750 + energy * 2600, now, 0.05);
+
+      osc.connect(env);
+      env.connect(filterNode);
+      osc.start(now);
+      osc.stop(now + 0.6);
+    }
+
+    // --- Simulación ---
+    function resize() {
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = '#070811';
+      ctx.fillRect(0, 0, width, height);
+    }
+
+    function seedParticles(orbital = true) {
+      particles.length = 0;
+      const cx = width * 0.5;
+      const cy = height * 0.5;
+      for (let i = 0; i < PARTICLE_COUNT; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const radius = orbital
+          ? (40 + Math.random() * Math.min(width, height) * 0.34)
+          : Math.random() * Math.max(width, height);
+        const speed = orbital ? 1.2 + Math.random() * 1.4 : 0.2;
+        particles.push({
+          x: cx + Math.cos(angle) * radius,
+          y: cy + Math.sin(angle) * radius,
+          vx: -Math.sin(angle) * speed,
+          vy: Math.cos(angle) * speed,
+          mass: 0.7 + Math.random() * 1.2,
+          tone: i % 3
+        });
+      }
+    }
+
+    function emitPulse(x, y, power = 1) {
+      pulses.push({ x, y, r: 6, maxR: Math.max(width, height) * 0.42 * power, alpha: 0.85 });
+      hitstop = 0.025;
+      triggerNote(x / width, y / height, 0.9);
+      for (const p of particles) {
+        const dx = p.x - x;
+        const dy = p.y - y;
+        const dist = Math.hypot(dx, dy) + 1;
+        if (dist < 260) {
+          const push = (1 - dist / 260) * 9.5 * power / p.mass;
+          p.vx += (dx / dist) * push;
+          p.vy += (dy / dist) * push;
+        }
+      }
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => t.classList.remove('show'), 1800);
+    }
+
+    // --- UI ---
+    const swatchesEl = document.getElementById('swatches');
+    PALETTES.forEach((pal, idx) => {
+      const b = document.createElement('button');
+      b.className = 'swatch' + (idx === 0 ? ' active' : '');
+      b.style.background = `linear-gradient(135deg, ${pal.c1}, ${pal.c2})`;
+      b.title = pal.name;
+      b.addEventListener('click', () => {
+        paletteIndex = idx;
+        document.querySelectorAll('.swatch').forEach((el, i) => el.classList.toggle('active', i === idx));
+      });
+      swatchesEl.appendChild(b);
+    });
+
+    document.getElementById('audioBtn').addEventListener('click', toggleAudio);
+    document.getElementById('pulseBtn').addEventListener('click', () => {
+      initAudio();
+      emitPulse(width * 0.5, height * 0.5, 1.15);
+    });
+
+    document.getElementById('modeBtn').addEventListener('click', (e) => {
+      repelMode = !repelMode;
+      e.currentTarget.textContent = repelMode ? 'Campo: Repeler' : 'Campo: Atraer';
+      e.currentTarget.setAttribute('aria-pressed', String(repelMode));
+    });
+
+    const drawer = document.getElementById('drawer');
+    document.getElementById('drawerBtn').addEventListener('click', (e) => {
+      const open = drawer.classList.toggle('open');
+      e.currentTarget.setAttribute('aria-pressed', String(open));
+    });
+
+    document.getElementById('gravRange').addEventListener('input', (e) => {
+      gravityStrength = parseFloat(e.target.value);
+    });
+
+    document.getElementById('trailRange').addEventListener('input', (e) => {
+      trailFade = parseFloat(e.target.value);
+    });
+
+    document.getElementById('clearBtn').addEventListener('click', () => {
+      ctx.fillStyle = '#070811';
+      ctx.fillRect(0, 0, width, height);
+      particles.length = 0;
+    });
+
+    document.getElementById('seedBtn').addEventListener('click', () => {
+      seedParticles(true);
+      emitPulse(width * 0.5, height * 0.5, 0.7);
+    });
+
+    document.getElementById('snapBtn').addEventListener('click', () => {
+      const link = document.createElement('a');
+      link.download = `aetheria-${Date.now()}.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+      showToast('Snapshot PNG guardado');
+    });
+
+    // --- Gestos ---
+    canvas.addEventListener('pointerdown', (e) => {
+      if (audioOn && audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, prevX: e.clientX, prevY: e.clientY });
+      if (pointers.size === 1) {
+        triggerNote(e.clientX / width, e.clientY / height, 0.65);
+      }
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      const pt = pointers.get(e.pointerId);
+      if (!pt) return;
+      pt.prevX = pt.x;
+      pt.prevY = pt.y;
+      pt.x = e.clientX;
+      pt.y = e.clientY;
+    });
+
+    function releasePointer(e) {
+      pointers.delete(e.pointerId);
+    }
+    canvas.addEventListener('pointerup', releasePointer);
+    canvas.addEventListener('pointercancel', releasePointer);
+
+    // Agitar suavemente en móviles compatibles
+    window.addEventListener('devicemotion', (e) => {
+      const acc = e.accelerationIncludingGravity;
+      if (!acc) return;
+      const mag = Math.hypot(acc.x || 0, acc.y || 0, acc.z || 0);
+      if (mag > 34) emitPulse(width * 0.5, height * 0.5, 1.0);
+    }, { passive: true });
+
+    // --- Loop ---
+    let lastTime = performance.now();
+    function step(now) {
+      const rawDt = Math.min(0.033, (now - lastTime) / 1000);
+      lastTime = now;
+
+      if (hitstop > 0) {
+        hitstop -= rawDt;
+      } else {
+        const pal = PALETTES[paletteIndex];
+        const colors = [pal.c1, pal.c2, pal.c3];
+
+        // Persistencia para estelas
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.fillStyle = `rgba(7, 8, 17, ${trailFade})`;
+        ctx.fillRect(0, 0, width, height);
+
+        const activePointers = Array.from(pointers.values());
+        const effectiveRepel = repelMode || activePointers.length >= 2;
+
+        // Dibujar pozos táctiles
+        for (const pt of activePointers) {
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, effectiveRepel ? 26 : 18, 0, Math.PI * 2);
+          ctx.strokeStyle = effectiveRepel ? pal.c2 : pal.c1;
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+        }
+
+        // Ondas expansivas
+        for (let i = pulses.length - 1; i >= 0; i--) {
+          const pl = pulses[i];
+          pl.r += (pl.maxR - pl.r) * 0.08 + 4;
+          pl.alpha *= 0.94;
+          ctx.beginPath();
+          ctx.arc(pl.x, pl.y, pl.r, 0, Math.PI * 2);
+          ctx.strokeStyle = pal.c1;
+          ctx.globalAlpha = pl.alpha * 0.45;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+          if (pl.alpha < 0.03) pulses.splice(i, 1);
+        }
+
+        // Física + brillo aditivo
+        ctx.globalCompositeOperation = 'lighter';
+        const cx = width * 0.5;
+        const cy = height * 0.5;
+
+        for (const p of particles) {
+          const px = p.x, py = p.y;
+
+          // Suave órbita central por defecto
+          const dxC = cx - p.x;
+          const dyC = cy - p.y;
+          const dC = Math.hypot(dxC, dyC) + 40;
+          p.vx += (dxC / dC) * 0.04 * gravityStrength;
+          p.vy += (dyC / dC) * 0.04 * gravityStrength;
+
+          for (const pt of activePointers) {
+            const dx = pt.x - p.x;
+            const dy = pt.y - p.y;
+            const dist = Math.hypot(dx, dy) + 18;
+            const dir = effectiveRepel ? -1 : 1;
+            const force = Math.min(2.6, (240 * gravityStrength) / (dist * dist)) * dir / p.mass;
+            p.vx += (dx / dist) * force;
+            p.vy += (dy / dist) * force;
+
+            // Remolino sutil
+            p.vx += (-dy / dist) * 0.06 * dir;
+            p.vy += (dx / dist) * 0.06 * dir;
+          }
+
+          p.vx *= 0.985;
+          p.vy *= 0.985;
+          p.x += p.vx;
+          p.y += p.vy;
+
+          const speed = Math.hypot(p.vx, p.vy);
+          if (speed > 4.2 && Math.random() < 0.03) {
+            triggerNote(p.x / width, p.y / height, Math.min(1, speed / 9));
+          }
+
+          if (p.x < 0) { p.x = 0; p.vx *= -0.7; }
+          if (p.x > width) { p.x = width; p.vx *= -0.7; }
+          if (p.y < 0) { p.y = 0; p.vy *= -0.7; }
+          if (p.y > height) { p.y = height; p.vy *= -0.7; }
+
+          ctx.beginPath();
+          ctx.moveTo(px, py);
+          ctx.lineTo(p.x, p.y);
+          ctx.strokeStyle = colors[p.tone];
+          ctx.globalAlpha = Math.min(0.85, 0.25 + speed * 0.12);
+          ctx.lineWidth = Math.min(3.2, 1.1 + speed * 0.25);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      requestAnimationFrame(step);
+    }
+
+    window.addEventListener('resize', resize);
+    resize();
+    seedParticles(true);
+    showToast('Toca para esculpir · 2 dedos para repeler');
+    requestAnimationFrame(step);
+  </script>
+</body>
+</html>
